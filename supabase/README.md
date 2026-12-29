@@ -7,4 +7,4 @@
 
 La table `public.quotes` et ses règles RLS limitent chaque agent à ses propres devis. Le navigateur utilise uniquement la clé publishable ; ne mettez jamais une clé `service_role` dans le site.
 
-À la première visualisation, un nouveau devis est automatiquement enregistré comme brouillon et reçoit un numéro au format `DEV-AAAAMMJJ-0001`, visible immédiatement sur l’aperçu. Le compteur repart à `0001` chaque jour (heure de Brazzaville) et est attribué par la base de données pour éviter les doublons si plusieurs agents enregistrent en même temps. Les anciens numéros sont conservés.
+À la première visualisation, un nouveau devis est automatiquement enregistré comme brouillon et reçoit un numéro au format `DEV-0001`, visible immédiatement sur l’aperçu. Le compteur global commence à `0001`, ne repart pas à zéro et est attribué par la base de données pour éviter les doublons si plusieurs agents enregistrent en même temps. La date reste affichée séparément et les anciens numéros sont conservés.
