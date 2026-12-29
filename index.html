@@ -170,7 +170,8 @@
             <div><label>Kilos Estimatifs</label><input type="number" id="kilos" value="0" min="0" step="0.01" oninput="this.value = Math.max(0, parseFloat(this.value) || 0)"></div>
             <div><label id="prixKiloLabel" for="prixKilo">Prix / kilo par avion (F)</label><input type="number" id="prixKilo" value="0" min="0" step="0.01" oninput="this.value = Math.max(0, parseFloat(this.value) || 0)"></div>
         </div>
-        <button class="btn-orange" onclick="genererDevis()">Visualiser le Devis Final</button>
+        <button class="btn-orange" id="previewQuoteButton" onclick="genererDevis()">Visualiser le Devis Final</button>
+        <p class="status-message" id="previewMessage" role="status"></p>
         <div class="draft-list">
             <h2>Mes brouillons enregistrés</h2>
             <button type="button" onclick="chargerBrouillons()">Actualiser la liste</button>
@@ -246,7 +247,7 @@
             <button id="saveDraftButton" onclick="enregistrerDevis('draft')" style="background:var(--blue); color:white; padding:15px; border-radius:10px; margin-left:10px;">Enregistrer le brouillon</button>
             <button id="validateQuoteButton" onclick="enregistrerDevis('validated')" style="background:var(--whatsapp); color:white; padding:15px; border-radius:10px; margin-left:10px;">Valider le devis</button>
             <button onclick="nouveauDevis()" style="background:#666; color:white; padding:15px; border-radius:10px; margin-left:10px;">Nouveau devis</button>
-            <p class="status-message">Le numéro définitif, basé sur la date et l’ordre de création, est attribué à l’enregistrement du devis.</p>
+            <p class="status-message">Lors de la première visualisation, le devis est enregistré comme brouillon pour recevoir son numéro définitif.</p>
             <p class="status-message" id="quoteMessage" role="status"></p>
         </div>
     </div>
@@ -448,6 +449,7 @@
         document.getElementById("quantite").value = "0";
         document.getElementById("prix").value = "0";
         document.getElementById("quoteMessage").innerText = "";
+        document.getElementById("previewMessage").innerText = "";
         document.getElementById("saveDraftButton").disabled = false;
         document.getElementById("validateQuoteButton").disabled = false;
         document.getElementById("printQuoteButton").disabled = true;
@@ -506,8 +508,10 @@
                 saveButton.disabled = true;
                 validateButton.disabled = true;
             }
+            return true;
         } catch (error) {
             afficherMessage("quoteMessage", `Erreur d’enregistrement : ${error.message}`);
+            return false;
         } finally {
             if (status !== "validated") {
                 saveButton.disabled = false;
@@ -564,57 +568,73 @@
         `).join('');
     }
 
-    function genererDevis() {
+    async function genererDevis() {
         if (produits.length === 0) return alert("Veuillez ajouter des articles avant de générer.");
         currentQuoteDate = currentQuoteDate || new Date().toISOString();
+        const previewButton = document.getElementById("previewQuoteButton");
+        previewButton.disabled = true;
+
+        try {
+            if (!currentQuoteId) {
+                afficherMessage("previewMessage", "Enregistrement du brouillon pour attribuer le numéro...");
+                const saved = await enregistrerDevis("draft");
+                if (!saved) {
+                    afficherMessage("previewMessage", document.getElementById("quoteMessage").innerText);
+                    return;
+                }
+            }
+            afficherMessage("previewMessage", "");
         
-        // Nettoyage du numéro WhatsApp (enlever les espaces)
-        const numAgent = document.getElementById("num_agent").value.replace(/\s+/g, '');
+            // Nettoyage du numéro WhatsApp (enlever les espaces)
+            const numAgent = document.getElementById("num_agent").value.replace(/\s+/g, '');
         
-        // Remplissage des champs de la facture
-        document.getElementById("vNum").innerText = currentQuoteNumber || "Attribué à l’enregistrement";
-        document.getElementById("vDate").innerText = new Date(currentQuoteDate).toLocaleDateString("fr-FR");
-        document.getElementById("vClient").innerText = document.getElementById("client").value;
-        document.getElementById("vNumClient").innerText = "+" + document.getElementById("num_client").value;
-        document.getElementById("vProjet").innerText = document.getElementById("projet").value;
-        document.getElementById("vAgent").innerText = document.getElementById("agent").value;
-        document.getElementById("vNumAgent").innerText = "+" + numAgent;
+            // Remplissage des champs de la facture
+            document.getElementById("vNum").innerText = currentQuoteNumber || "Attribué à l’enregistrement";
+            document.getElementById("vDate").innerText = new Date(currentQuoteDate).toLocaleDateString("fr-FR");
+            document.getElementById("vClient").innerText = document.getElementById("client").value;
+            document.getElementById("vNumClient").innerText = "+" + document.getElementById("num_client").value;
+            document.getElementById("vProjet").innerText = document.getElementById("projet").value;
+            document.getElementById("vAgent").innerText = document.getElementById("agent").value;
+            document.getElementById("vNumAgent").innerText = "+" + numAgent;
         
-        // LIEN WHATSAPP DYNAMIQUE
-        document.getElementById("vWaLink").href = `https://wa.me/${numAgent}?text=Bonjour, je souhaite valider mon devis L%26C GROUP.`;
+            // LIEN WHATSAPP DYNAMIQUE
+            document.getElementById("vWaLink").href = `https://wa.me/${numAgent}?text=Bonjour, je souhaite valider mon devis L%26C GROUP.`;
 
-        // Calculs financiers
-        const st = produits.reduce((sum, p) => sum + p.total, 0);
-        const comm = st * (parseFloat(document.getElementById("commission").value) / 100);
-        const insp = parseFloat(document.getElementById("inspection").value) || 0;
-        const trans = (parseFloat(document.getElementById("kilos").value) || 0) * (parseFloat(document.getElementById("prixKilo").value) || 0);
-        const transport = nomTransport();
+            // Calculs financiers
+            const st = produits.reduce((sum, p) => sum + p.total, 0);
+            const comm = st * (parseFloat(document.getElementById("commission").value) / 100);
+            const insp = parseFloat(document.getElementById("inspection").value) || 0;
+            const trans = (parseFloat(document.getElementById("kilos").value) || 0) * (parseFloat(document.getElementById("prixKilo").value) || 0);
+            const transport = nomTransport();
 
-        // Affichage des produits
-        document.getElementById("vBody").innerHTML = produits.map(p => `
-            <tr>
-                <td><b>${echapperHtml(p.nom)}</b></td>
-                <td>${echapperHtml(p.desc)}</td>
-                <td>${echapperHtml(p.qte)}</td>
-                <td>${format(p.prix)}</td>
-                <td>${format(p.total)}</td>
-            </tr>
-        `).join('');
+            // Affichage des produits
+            document.getElementById("vBody").innerHTML = produits.map(p => `
+                <tr>
+                    <td><b>${echapperHtml(p.nom)}</b></td>
+                    <td>${echapperHtml(p.desc)}</td>
+                    <td>${echapperHtml(p.qte)}</td>
+                    <td>${format(p.prix)}</td>
+                    <td>${format(p.total)}</td>
+                </tr>
+            `).join('');
 
-        // Affichage des totaux
-        document.getElementById("vSousTotal").innerText = format(st);
-        document.getElementById("vComm").innerText = format(comm);
-        document.getElementById("vInsp").innerText = format(insp);
-        document.getElementById("vTotal").innerText = format(st + comm + insp);
-        document.getElementById("vTransportTitle").innerText = `Estimation Transport par ${transport.toLowerCase()}`;
-        document.getElementById("vPoids").innerText = (document.getElementById("kilos").value || 0) + " kg";
-        document.getElementById("vPrixKilo").innerText = format(document.getElementById("prixKilo").value || 0) + "/kg";
-        document.getElementById("vTotalTrans").innerText = format(trans);
+            // Affichage des totaux
+            document.getElementById("vSousTotal").innerText = format(st);
+            document.getElementById("vComm").innerText = format(comm);
+            document.getElementById("vInsp").innerText = format(insp);
+            document.getElementById("vTotal").innerText = format(st + comm + insp);
+            document.getElementById("vTransportTitle").innerText = `Estimation Transport par ${transport.toLowerCase()}`;
+            document.getElementById("vPoids").innerText = (document.getElementById("kilos").value || 0) + " kg";
+            document.getElementById("vPrixKilo").innerText = format(document.getElementById("prixKilo").value || 0) + "/kg";
+            document.getElementById("vTotalTrans").innerText = format(trans);
 
-        // Switch d'affichage
-        document.getElementById("form-container").classList.add("hidden");
-        document.getElementById("preview-area").classList.remove("hidden");
-        window.scrollTo(0,0);
+            // Switch d'affichage
+            document.getElementById("form-container").classList.add("hidden");
+            document.getElementById("preview-area").classList.remove("hidden");
+            window.scrollTo(0,0);
+        } finally {
+            previewButton.disabled = false;
+        }
     }
 
     actualiserTransport();
