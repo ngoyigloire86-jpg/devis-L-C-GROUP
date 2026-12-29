@@ -241,11 +241,12 @@
         </div>
 
         <div style="text-align: center; margin-top: 30px; padding-bottom: 50px;" class="no-print">
-            <button class="btn-orange" onclick="window.print()" style="width:auto">GÉNÉRER LE PDF</button>
+            <button class="btn-orange" id="printQuoteButton" onclick="window.print()" style="width:auto" disabled>GÉNÉRER LE PDF</button>
             <button onclick="retourEdition()" style="background:#666; color:white; padding:15px; border-radius:10px; margin-left:10px;">Modifier le devis</button>
             <button id="saveDraftButton" onclick="enregistrerDevis('draft')" style="background:var(--blue); color:white; padding:15px; border-radius:10px; margin-left:10px;">Enregistrer le brouillon</button>
             <button id="validateQuoteButton" onclick="enregistrerDevis('validated')" style="background:var(--whatsapp); color:white; padding:15px; border-radius:10px; margin-left:10px;">Valider le devis</button>
             <button onclick="nouveauDevis()" style="background:#666; color:white; padding:15px; border-radius:10px; margin-left:10px;">Nouveau devis</button>
+            <p class="status-message">Le numéro définitif, basé sur la date et l’ordre de création, est attribué à l’enregistrement du devis.</p>
             <p class="status-message" id="quoteMessage" role="status"></p>
         </div>
     </div>
@@ -398,6 +399,7 @@
             currentQuoteId = draft.id;
             currentQuoteNumber = draft.quote_number;
             currentQuoteDate = data.quote_date;
+            document.getElementById("printQuoteButton").disabled = !currentQuoteNumber;
             document.getElementById("projet").value = data.projet || "";
             document.getElementById("client").value = data.client || "";
             document.getElementById("num_client").value = data.num_client || "";
@@ -448,6 +450,7 @@
         document.getElementById("quoteMessage").innerText = "";
         document.getElementById("saveDraftButton").disabled = false;
         document.getElementById("validateQuoteButton").disabled = false;
+        document.getElementById("printQuoteButton").disabled = true;
         document.getElementById("preview-area").classList.add("hidden");
         document.getElementById("form-container").classList.remove("hidden");
         actualiserTransport();
@@ -482,7 +485,6 @@
         message.innerText = "Enregistrement...";
         try {
             const payload = {
-                quote_number: currentQuoteNumber || String(Math.floor(Math.random() * 9000 + 1000)),
                 status,
                 data: donneesDevis(),
                 created_by: session.user.id,
@@ -496,6 +498,8 @@
             });
             if (!currentQuoteId) currentQuoteId = result[0].id;
             currentQuoteNumber = result[0].quote_number;
+            document.getElementById("vNum").innerText = currentQuoteNumber;
+            document.getElementById("printQuoteButton").disabled = false;
             afficherMessage("quoteMessage", status === "validated" ? "Devis validé et enregistré." : "Brouillon enregistré.");
             await chargerBrouillons();
             if (status === "validated") {
@@ -562,14 +566,13 @@
 
     function genererDevis() {
         if (produits.length === 0) return alert("Veuillez ajouter des articles avant de générer.");
-        currentQuoteNumber = currentQuoteNumber || String(Math.floor(Math.random() * 9000 + 1000));
         currentQuoteDate = currentQuoteDate || new Date().toISOString();
         
         // Nettoyage du numéro WhatsApp (enlever les espaces)
         const numAgent = document.getElementById("num_agent").value.replace(/\s+/g, '');
         
         // Remplissage des champs de la facture
-        document.getElementById("vNum").innerText = currentQuoteNumber;
+        document.getElementById("vNum").innerText = currentQuoteNumber || "Attribué à l’enregistrement";
         document.getElementById("vDate").innerText = new Date(currentQuoteDate).toLocaleDateString("fr-FR");
         document.getElementById("vClient").innerText = document.getElementById("client").value;
         document.getElementById("vNumClient").innerText = "+" + document.getElementById("num_client").value;
