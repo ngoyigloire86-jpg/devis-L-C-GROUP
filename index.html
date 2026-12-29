@@ -135,10 +135,22 @@
             <div><label>Inspection (F)</label><input type="number" id="inspection" value="0" min="0" step="0.01" oninput="this.value = Math.max(0, parseFloat(this.value) || 0)"></div>
         </div>
         
-        <h2>Estimation Transport par avion</h2>
+        <h2 id="transportFormTitle">Estimation Transport par avion</h2>
         <div class="grid">
+            <div>
+                <label for="moyenTransport">Moyen de transport</label>
+                <select id="moyenTransport" onchange="actualiserTransport()" style="width:100%; padding:10px; border:1px solid var(--border); border-radius:8px; font-size:0.9rem">
+                    <option value="Avion">Avion</option>
+                    <option value="Bateau">Bateau</option>
+                    <option value="Autre">Autre</option>
+                </select>
+            </div>
+            <div id="autreTransportContainer" class="hidden">
+                <label for="autreTransport">Préciser le moyen de transport</label>
+                <input type="text" id="autreTransport" placeholder="ex. transport terrestre" oninput="actualiserTransport()">
+            </div>
             <div><label>Kilos Estimatifs</label><input type="number" id="kilos" value="0" min="0" step="0.01" oninput="this.value = Math.max(0, parseFloat(this.value) || 0)"></div>
-            <div><label>Prix / Kilo (F)</label><input type="number" id="prixKilo" value="0" min="0" step="0.01" oninput="this.value = Math.max(0, parseFloat(this.value) || 0)"></div>
+            <div><label id="prixKiloLabel" for="prixKilo">Prix / kilo par avion (F)</label><input type="number" id="prixKilo" value="0" min="0" step="0.01" oninput="this.value = Math.max(0, parseFloat(this.value) || 0)"></div>
         </div>
         <button class="btn-orange" onclick="genererDevis()">Visualiser le Devis Final</button>
     </div>
@@ -178,14 +190,13 @@
                 <div class="row-total big" style="color:var(--orange)"><span>TOTAL À PAYER (ACHAT) :</span><span id="vTotal"></span></div>
             </div>
 
-            <h2 style="margin-top:25px">Estimation Transport</h2>
+            <h2 id="vTransportTitle" style="margin-top:25px">Estimation Transport</h2>
             <div class="resume">
                 <div class="row-total"><span>Poids estimé :</span><span id="vPoids"></span></div>
                 <div class="row-total"><span>Prix par kilo :</span><span id="vPrixKilo"></span></div>
                 <div class="row-total big" style="color:var(--orange)"><span>TOTAL TRANSPORT (À L'ARRIVÉE) :</span><span id="vTotalTrans"></span></div>
                 <div class="info-box">  <strong>💡 INFORMATION IMPORTANTE :</strong><br>
-                Le prix du kilo indiqué ci-dessus est <u>estimatif</u>. 
-                Pour notre <strong>tarif standard de 9 500 F / kg</strong>, la durée de livraison est estimée entre <strong>3 à 4 semaines</strong> après expédition.
+                Le prix par kilo et le délai indiqués ci-dessus sont <u>estimatifs</u> et dépendent du moyen de transport choisi.
                 <br>
                 Pour les appareils ayant une batterie, des frais suplementaires pourront etre taxé. Pour toute informations suplementaires, veillez contacter l'agent. </div>
             </div>
@@ -216,6 +227,20 @@
 <script>
     let produits = [];
     const format = (n) => Number(n).toLocaleString("fr-FR") + " F";
+
+    function nomTransport() {
+        const moyen = document.getElementById("moyenTransport").value;
+        if (moyen !== "Autre") return moyen;
+        return document.getElementById("autreTransport").value.trim() || "Autre";
+    }
+
+    function actualiserTransport() {
+        const moyen = document.getElementById("moyenTransport").value;
+        const nom = nomTransport();
+        document.getElementById("autreTransportContainer").classList.toggle("hidden", moyen !== "Autre");
+        document.getElementById("transportFormTitle").innerText = `Estimation Transport par ${nom.toLowerCase()}`;
+        document.getElementById("prixKiloLabel").innerText = `Prix / kilo par ${nom.toLowerCase()} (F)`;
+    }
 
     function ajouterProduit() {
         const nom = document.getElementById("produit").value;
@@ -274,6 +299,7 @@
         const comm = st * (parseFloat(document.getElementById("commission").value) / 100);
         const insp = parseFloat(document.getElementById("inspection").value) || 0;
         const trans = (parseFloat(document.getElementById("kilos").value) || 0) * (parseFloat(document.getElementById("prixKilo").value) || 0);
+        const transport = nomTransport();
 
         // Affichage des produits
         document.getElementById("vBody").innerHTML = produits.map(p => `
@@ -291,6 +317,7 @@
         document.getElementById("vComm").innerText = format(comm);
         document.getElementById("vInsp").innerText = format(insp);
         document.getElementById("vTotal").innerText = format(st + comm + insp);
+        document.getElementById("vTransportTitle").innerText = `Estimation Transport par ${transport.toLowerCase()}`;
         document.getElementById("vPoids").innerText = (document.getElementById("kilos").value || 0) + " kg";
         document.getElementById("vPrixKilo").innerText = format(document.getElementById("prixKilo").value || 0) + "/kg";
         document.getElementById("vTotalTrans").innerText = format(trans);
@@ -300,6 +327,8 @@
         document.getElementById("preview-area").classList.remove("hidden");
         window.scrollTo(0,0);
     }
+
+    actualiserTransport();
 </script>
 
 </body>
