@@ -492,6 +492,9 @@
                 created_by: session.user.id,
                 validated_at: status === "validated" ? new Date().toISOString() : null
             };
+            if (!currentQuoteId) {
+                payload.quote_number = `DEV-LOCAL-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+            }
             const path = currentQuoteId ? `quotes?id=eq.${encodeURIComponent(currentQuoteId)}` : "quotes";
             const result = await requeteBase(path, {
                 method: currentQuoteId ? "PATCH" : "POST",
