@@ -82,6 +82,9 @@
         }
 
         .hidden { display: none; }
+        .status-message { margin-top: 12px; color: var(--gray); font-size: 0.9rem; }
+        .draft-list { margin-top: 20px; }
+        .draft-actions { display: flex; gap: 8px; }
 
         /* --- CONFIGURATION POUR L'IMPRESSION --- */
         @media print {
@@ -101,10 +104,25 @@
 </head>
 <body>
 
+<div class="container" id="auth-container">
+    <div class="card">
+        <h1>Connexion des agents</h1>
+        <p>Connectez-vous pour créer et modifier les devis.</p>
+        <div class="grid" style="margin-top:15px">
+            <div><label for="authEmail">Adresse e-mail</label><input type="email" id="authEmail" autocomplete="username"></div>
+            <div><label for="authPassword">Mot de passe</label><input type="password" id="authPassword" autocomplete="current-password"></div>
+        </div>
+        <button class="btn-blue" id="loginButton" onclick="connecterAgent()">Se connecter</button>
+        <p class="status-message" id="authMessage" role="status"></p>
+    </div>
+</div>
+
 <div class="container">
     <!-- FORMULAIRE DE SAISIE -->
-    <div class="card no-print" id="form-container">
+    <div class="card no-print hidden" id="form-container">
         <h1>Création de Devis L&C Group</h1>
+        <p id="agentSession" class="status-message"></p>
+        <button type="button" onclick="deconnecterAgent()" style="background:#666;color:white">Se déconnecter</button>
         <div class="grid">
             <div><label>Projet</label><input type="text" id="projet" placeholder="ex: Import iPhone"></div>
             <div><label>Client</label><input type="text" id="client" placeholder="Nom"></div>
@@ -153,6 +171,11 @@
             <div><label id="prixKiloLabel" for="prixKilo">Prix / kilo par avion (F)</label><input type="number" id="prixKilo" value="0" min="0" step="0.01" oninput="this.value = Math.max(0, parseFloat(this.value) || 0)"></div>
         </div>
         <button class="btn-orange" onclick="genererDevis()">Visualiser le Devis Final</button>
+        <div class="draft-list">
+            <h2>Mes brouillons enregistrés</h2>
+            <button type="button" onclick="chargerBrouillons()">Actualiser la liste</button>
+            <div id="draftList" class="status-message">Chargement des brouillons...</div>
+        </div>
     </div>
 
     <!-- ZONE DU DEVIS (PRÊT POUR PDF) -->
@@ -219,14 +242,275 @@
 
         <div style="text-align: center; margin-top: 30px; padding-bottom: 50px;" class="no-print">
             <button class="btn-orange" onclick="window.print()" style="width:auto">GÉNÉRER LE PDF</button>
-            <button onclick="location.reload()" style="background:#666; color:white; padding:15px; border-radius:10px; margin-left:10px;">Modifier les infos</button>
+            <button onclick="retourEdition()" style="background:#666; color:white; padding:15px; border-radius:10px; margin-left:10px;">Modifier le devis</button>
+            <button id="saveDraftButton" onclick="enregistrerDevis('draft')" style="background:var(--blue); color:white; padding:15px; border-radius:10px; margin-left:10px;">Enregistrer le brouillon</button>
+            <button id="validateQuoteButton" onclick="enregistrerDevis('validated')" style="background:var(--whatsapp); color:white; padding:15px; border-radius:10px; margin-left:10px;">Valider le devis</button>
+            <button onclick="nouveauDevis()" style="background:#666; color:white; padding:15px; border-radius:10px; margin-left:10px;">Nouveau devis</button>
+            <p class="status-message" id="quoteMessage" role="status"></p>
         </div>
     </div>
 </div>
 
 <script>
+    const SUPABASE_URL = "https://nsldkudzapxirgyguqsa.supabase.co";
+    const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_K-zkcB6yxffAp3w2uIbR6Q_2Sf8gDzw";
+    const SESSION_KEY = "lc_group_supabase_session";
     let produits = [];
+    let session = null;
+    let currentQuoteId = null;
+    let currentQuoteNumber = null;
+    let currentQuoteDate = null;
     const format = (n) => Number(n).toLocaleString("fr-FR") + " F";
+
+    function afficherMessage(id, message) {
+        document.getElementById(id).innerText = message;
+    }
+
+    function lireSession() {
+        try {
+            return JSON.parse(localStorage.getItem(SESSION_KEY));
+        } catch {
+            localStorage.removeItem(SESSION_KEY);
+            return null;
+        }
+    }
+
+    async function requeteAuth(path, options = {}) {
+        const response = await fetch(`${SUPABASE_URL}/auth/v1/${path}`, {
+            ...options,
+            headers: {
+                apikey: SUPABASE_PUBLISHABLE_KEY,
+                "Content-Type": "application/json",
+                ...(options.headers || {})
+            }
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.msg || result.message || result.error_description || result.error || "Échec de l’authentification.");
+        return result;
+    }
+
+    async function connecterAgent() {
+        const button = document.getElementById("loginButton");
+        button.disabled = true;
+        afficherMessage("authMessage", "Connexion en cours...");
+        try {
+            session = await requeteAuth("token?grant_type=password", {
+                method: "POST",
+                body: JSON.stringify({
+                    email: document.getElementById("authEmail").value.trim(),
+                    password: document.getElementById("authPassword").value
+                })
+            });
+            session.expires_at = Math.floor(Date.now() / 1000) + session.expires_in;
+            localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+            afficherApplication();
+        } catch (error) {
+            afficherMessage("authMessage", error.message);
+        } finally {
+            button.disabled = false;
+        }
+    }
+
+    async function rafraichirSession() {
+        if (!session) throw new Error("Votre session a expiré. Veuillez vous reconnecter.");
+        if (session.expires_at > Math.floor(Date.now() / 1000) + 60) return;
+        try {
+            session = await requeteAuth("token?grant_type=refresh_token", {
+                method: "POST",
+                body: JSON.stringify({ refresh_token: session.refresh_token })
+            });
+            session.expires_at = Math.floor(Date.now() / 1000) + session.expires_in;
+            localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+        } catch (error) {
+            localStorage.removeItem(SESSION_KEY);
+            session = null;
+            throw new Error("Votre session a expiré. Veuillez vous reconnecter.");
+        }
+    }
+
+    async function requeteBase(path, options = {}) {
+        await rafraichirSession();
+        const response = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+            ...options,
+            headers: {
+                apikey: SUPABASE_PUBLISHABLE_KEY,
+                Authorization: `Bearer ${session.access_token}`,
+                "Content-Type": "application/json",
+                ...(options.headers || {})
+            }
+        });
+        const result = await response.json().catch(() => null);
+        if (!response.ok) throw new Error(result?.message || result?.details || "Impossible d’enregistrer le devis.");
+        return result;
+    }
+
+    function afficherApplication() {
+        document.getElementById("auth-container").classList.add("hidden");
+        document.getElementById("form-container").classList.remove("hidden");
+        document.getElementById("agentSession").innerText = `Connecté : ${session.user.email}`;
+        chargerBrouillons();
+    }
+
+    async function deconnecterAgent() {
+        try {
+            if (session) await requeteAuth("logout", { method: "POST", headers: { Authorization: `Bearer ${session.access_token}` } });
+        } catch (error) {
+            console.error("Erreur de déconnexion :", error.message);
+        } finally {
+            localStorage.removeItem(SESSION_KEY);
+            session = null;
+            location.reload();
+        }
+    }
+
+    function echapperHtml(value) {
+        return String(value ?? "").replace(/[&<>"']/g, character => ({
+            "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+        })[character]);
+    }
+
+    async function chargerBrouillons() {
+        const list = document.getElementById("draftList");
+        list.innerText = "Chargement des brouillons...";
+        try {
+            const drafts = await requeteBase("quotes?select=id,quote_number,status,data,updated_at&status=eq.draft&order=updated_at.desc");
+            if (!drafts.length) {
+                list.innerText = "Aucun brouillon enregistré.";
+                return;
+            }
+            list.innerHTML = drafts.map(draft => `
+                <div class="row-total" style="align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--border)">
+                    <span>Devis n° ${echapperHtml(draft.quote_number)} — ${echapperHtml(draft.data.client || "Client non renseigné")} — ${new Date(draft.updated_at).toLocaleString("fr-FR")}</span>
+                    <button type="button" onclick="reprendreBrouillon('${echapperHtml(draft.id)}')">Ouvrir</button>
+                </div>
+            `).join("");
+        } catch (error) {
+            list.innerText = `Erreur de chargement : ${error.message}`;
+        }
+    }
+
+    async function reprendreBrouillon(id) {
+        try {
+            const drafts = await requeteBase(`quotes?id=eq.${encodeURIComponent(id)}&select=id,quote_number,data`);
+            if (!drafts.length) throw new Error("Ce brouillon n’existe plus.");
+            const draft = drafts[0];
+            const data = draft.data;
+            currentQuoteId = draft.id;
+            currentQuoteNumber = draft.quote_number;
+            currentQuoteDate = data.quote_date;
+            document.getElementById("projet").value = data.projet || "";
+            document.getElementById("client").value = data.client || "";
+            document.getElementById("num_client").value = data.num_client || "";
+            document.getElementById("agent").value = data.agent || "";
+            document.getElementById("num_agent").value = data.num_agent || "";
+            document.getElementById("commission").value = data.commission ?? 15;
+            document.getElementById("inspection").value = data.inspection ?? 0;
+            document.getElementById("moyenTransport").value = data.moyen_transport || "Avion";
+            document.getElementById("autreTransport").value = data.autre_transport || "";
+            document.getElementById("kilos").value = data.kilos ?? 0;
+            document.getElementById("prixKilo").value = data.prix_kilo ?? 0;
+            produits = Array.isArray(data.produits) ? data.produits : [];
+            actualiserTransport();
+            majTableau();
+            genererDevis();
+        } catch (error) {
+            afficherMessage("authMessage", `Erreur : ${error.message}`);
+        }
+    }
+
+    function retourEdition() {
+        document.getElementById("preview-area").classList.add("hidden");
+        document.getElementById("form-container").classList.remove("hidden");
+        window.scrollTo(0, 0);
+    }
+
+    function nouveauDevis() {
+        if (currentQuoteId && !confirm("Créer un nouveau devis ? Les modifications non enregistrées seront perdues.")) return;
+        currentQuoteId = null;
+        currentQuoteNumber = null;
+        currentQuoteDate = null;
+        produits = [];
+        document.getElementById("projet").value = "";
+        document.getElementById("client").value = "";
+        document.getElementById("num_client").value = "242";
+        document.getElementById("agent").value = "";
+        document.getElementById("num_agent").value = "242";
+        document.getElementById("commission").value = "15";
+        document.getElementById("inspection").value = "0";
+        document.getElementById("moyenTransport").value = "Avion";
+        document.getElementById("autreTransport").value = "";
+        document.getElementById("kilos").value = "0";
+        document.getElementById("prixKilo").value = "0";
+        document.getElementById("produit").value = "";
+        document.getElementById("description").value = "";
+        document.getElementById("quantite").value = "0";
+        document.getElementById("prix").value = "0";
+        document.getElementById("quoteMessage").innerText = "";
+        document.getElementById("saveDraftButton").disabled = false;
+        document.getElementById("validateQuoteButton").disabled = false;
+        document.getElementById("preview-area").classList.add("hidden");
+        document.getElementById("form-container").classList.remove("hidden");
+        actualiserTransport();
+        majTableau();
+        window.scrollTo(0, 0);
+    }
+
+    function donneesDevis() {
+        return {
+            quote_date: currentQuoteDate || new Date().toISOString(),
+            projet: document.getElementById("projet").value,
+            client: document.getElementById("client").value,
+            num_client: document.getElementById("num_client").value,
+            agent: document.getElementById("agent").value,
+            num_agent: document.getElementById("num_agent").value,
+            commission: Math.max(0, parseFloat(document.getElementById("commission").value) || 0),
+            inspection: Math.max(0, parseFloat(document.getElementById("inspection").value) || 0),
+            moyen_transport: document.getElementById("moyenTransport").value,
+            autre_transport: document.getElementById("autreTransport").value,
+            kilos: Math.max(0, parseFloat(document.getElementById("kilos").value) || 0),
+            prix_kilo: Math.max(0, parseFloat(document.getElementById("prixKilo").value) || 0),
+            produits
+        };
+    }
+
+    async function enregistrerDevis(status) {
+        const message = document.getElementById("quoteMessage");
+        const saveButton = document.getElementById("saveDraftButton");
+        const validateButton = document.getElementById("validateQuoteButton");
+        saveButton.disabled = true;
+        validateButton.disabled = true;
+        message.innerText = "Enregistrement...";
+        try {
+            const payload = {
+                quote_number: currentQuoteNumber || String(Math.floor(Math.random() * 9000 + 1000)),
+                status,
+                data: donneesDevis(),
+                created_by: session.user.id,
+                validated_at: status === "validated" ? new Date().toISOString() : null
+            };
+            const path = currentQuoteId ? `quotes?id=eq.${encodeURIComponent(currentQuoteId)}` : "quotes";
+            const result = await requeteBase(path, {
+                method: currentQuoteId ? "PATCH" : "POST",
+                headers: { Prefer: "return=representation" },
+                body: JSON.stringify(payload)
+            });
+            if (!currentQuoteId) currentQuoteId = result[0].id;
+            currentQuoteNumber = result[0].quote_number;
+            afficherMessage("quoteMessage", status === "validated" ? "Devis validé et enregistré." : "Brouillon enregistré.");
+            await chargerBrouillons();
+            if (status === "validated") {
+                saveButton.disabled = true;
+                validateButton.disabled = true;
+            }
+        } catch (error) {
+            afficherMessage("quoteMessage", `Erreur d’enregistrement : ${error.message}`);
+        } finally {
+            if (status !== "validated") {
+                saveButton.disabled = false;
+                validateButton.disabled = false;
+            }
+        }
+    }
 
     function nomTransport() {
         const moyen = document.getElementById("moyenTransport").value;
@@ -267,9 +551,9 @@
         const tbody = document.querySelector("#tableSaisie tbody");
         tbody.innerHTML = produits.map((p, i) => `
             <tr>
-                <td>${p.nom}</td>
-                <td>${p.desc}</td>
-                <td>${p.qte}</td>
+                <td>${echapperHtml(p.nom)}</td>
+                <td>${echapperHtml(p.desc)}</td>
+                <td>${echapperHtml(p.qte)}</td>
                 <td>${format(p.total)}</td>
                 <td><button class="btn-red" onclick="produits.splice(${i},1);majTableau()">X</button></td>
             </tr>
@@ -278,13 +562,15 @@
 
     function genererDevis() {
         if (produits.length === 0) return alert("Veuillez ajouter des articles avant de générer.");
+        currentQuoteNumber = currentQuoteNumber || String(Math.floor(Math.random() * 9000 + 1000));
+        currentQuoteDate = currentQuoteDate || new Date().toISOString();
         
         // Nettoyage du numéro WhatsApp (enlever les espaces)
         const numAgent = document.getElementById("num_agent").value.replace(/\s+/g, '');
         
         // Remplissage des champs de la facture
-        document.getElementById("vNum").innerText = Math.floor(Math.random() * 9000 + 1000);
-        document.getElementById("vDate").innerText = new Date().toLocaleDateString("fr-FR");
+        document.getElementById("vNum").innerText = currentQuoteNumber;
+        document.getElementById("vDate").innerText = new Date(currentQuoteDate).toLocaleDateString("fr-FR");
         document.getElementById("vClient").innerText = document.getElementById("client").value;
         document.getElementById("vNumClient").innerText = "+" + document.getElementById("num_client").value;
         document.getElementById("vProjet").innerText = document.getElementById("projet").value;
@@ -304,9 +590,9 @@
         // Affichage des produits
         document.getElementById("vBody").innerHTML = produits.map(p => `
             <tr>
-                <td><b>${p.nom}</b></td>
-                <td>${p.desc}</td>
-                <td>${p.qte}</td>
+                <td><b>${echapperHtml(p.nom)}</b></td>
+                <td>${echapperHtml(p.desc)}</td>
+                <td>${echapperHtml(p.qte)}</td>
                 <td>${format(p.prix)}</td>
                 <td>${format(p.total)}</td>
             </tr>
@@ -329,6 +615,12 @@
     }
 
     actualiserTransport();
+    session = lireSession();
+    if (session) {
+        afficherApplication();
+    } else {
+        document.getElementById("auth-container").classList.remove("hidden");
+    }
 </script>
 
 </body>
