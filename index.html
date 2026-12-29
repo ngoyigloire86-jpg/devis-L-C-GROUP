@@ -135,8 +135,8 @@
         <div class="grid">
             <input type="text" id="produit" placeholder="Article">
             <input type="text" id="description" placeholder="Détails">
-            <input type="number" id="quantite" value="0" min="0" step="1" oninput="this.value = Math.max(0, parseFloat(this.value) || 0)">
-            <input type="number" id="prix" value="0" min="0" step="0.01" oninput="this.value = Math.max(0, parseFloat(this.value) || 0)">
+            <input type="number" id="quantite" value="0" min="0" step="1" oninput="this.value = Math.max(0, parseFloat(this.value) || 0)" placeholder="Quantite" >
+            <input type="number" id="prix" value="0" min="0" step="0.01" oninput="this.value = Math.max(0, parseFloat(this.value) || 0)" placeholder="Prix unitaire">
         </div>
         <button class="btn-blue" onclick="ajouterProduit()">+ Ajouter l'article</button>
 
