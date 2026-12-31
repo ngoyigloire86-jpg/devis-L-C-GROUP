@@ -14,6 +14,7 @@ alter table public.quotes enable row level security;
 drop policy if exists "Agents can read their own quotes" on public.quotes;
 drop policy if exists "Agents can create their own quotes" on public.quotes;
 drop policy if exists "Agents can update their own quotes" on public.quotes;
+drop policy if exists "Agents can delete their own drafts" on public.quotes;
 
 create policy "Agents can read their own quotes"
     on public.quotes for select to authenticated
@@ -27,6 +28,10 @@ create policy "Agents can update their own quotes"
     on public.quotes for update to authenticated
     using (created_by = (select auth.uid()))
     with check (created_by = (select auth.uid()));
+
+create policy "Agents can delete their own drafts"
+    on public.quotes for delete to authenticated
+    using (created_by = (select auth.uid()) and status = 'draft');
 
 create or replace function public.set_quote_updated_at()
 returns trigger
@@ -87,5 +92,5 @@ create trigger assign_quote_number
     before insert on public.quotes
     for each row execute function public.assign_quote_number();
 
-grant select, insert, update on public.quotes to authenticated;
+grant select, insert, update, delete on public.quotes to authenticated;
 grant usage on schema public to authenticated;

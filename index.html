@@ -104,7 +104,7 @@
 <div class="container">
     <!-- FORMULAIRE DE SAISIE -->
     <div class="card no-print hidden" id="form-container">
-        <h1>Création de Devis_L&C Group</h1>
+        <h1>Création de Devis L&C Group</h1>
         <p id="agentSession" class="status-message"></p>
         <button type="button" onclick="deconnecterAgent()" style="background:#666;color:white">Se déconnecter</button>
         <div class="grid">
@@ -172,7 +172,7 @@
                     <p>N° <span id="vNum"></span> | Date: <span id="vDate"></span></p>
                 </div>
                 <div style="text-align: right">
-                    <h2 style="color:var(--blue); margin:0">L&C Group</h2>
+                    <h2 style="color:var(--blue); margin:0">L&C GROUP</h2>
                     <p style="font-size:0.8rem">Leaders & Creators</p>
                     <p style="font-size:0.8rem">Brazzaville, Congo</p>
                 </div>
@@ -209,7 +209,7 @@
                 Pour les appareils ayant une batterie, des frais supplémentaires pourront être taxés. Pour toute information supplémentaire, veuillez contacter l'agent. </div>
             </div>
 
-            <div class="securisation-message"> <strong>PROTOCOLE DE SÉCURITÉ L&C Group :</strong><br>
+            <div class="securisation-message"> <strong>PROTOCOLE DE SÉCURITÉ L&C GROUP :</strong><br>
             Chaque article est inspecté physiquement par nos agents en Chine avant expédition. En cas de non-conformité, le retour usine est immédiat.</div>
 
             <!-- SECTION REMERCIEMENT ET CONTACT -->
@@ -364,11 +364,41 @@
             list.innerHTML = drafts.map(draft => `
                 <div class="row-total" style="align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--border)">
                     <span>Devis n° ${echapperHtml(draft.quote_number)} — ${echapperHtml(draft.data.client || "Client non renseigné")} — ${new Date(draft.updated_at).toLocaleString("fr-FR")}</span>
-                    <button type="button" onclick="reprendreBrouillon('${echapperHtml(draft.id)}')">Ouvrir</button>
+                    <div class="draft-actions">
+                        <button type="button" onclick="reprendreBrouillon('${echapperHtml(draft.id)}')">Ouvrir</button>
+                        <button type="button" class="btn-red" onclick="supprimerBrouillon('${echapperHtml(draft.id)}', this)">Supprimer</button>
+                    </div>
                 </div>
             `).join("");
         } catch (error) {
             list.innerText = `Erreur de chargement : ${error.message}`;
+        }
+    }
+
+    async function supprimerBrouillon(id, button) {
+        const isCurrentDraft = currentQuoteId === id;
+        const message = isCurrentDraft
+            ? "Supprimer ce brouillon actuellement ouvert ? Il ne sera plus enregistré."
+            : "Supprimer définitivement ce brouillon ?";
+        if (!confirm(message)) return;
+
+        button.disabled = true;
+        try {
+            const deleted = await requeteBase(
+                `quotes?id=eq.${encodeURIComponent(id)}&status=eq.draft`,
+                { method: "DELETE", headers: { Prefer: "return=representation" } }
+            );
+            if (!deleted?.length) throw new Error("Ce brouillon n’existe plus ou ne peut plus être supprimé.");
+            if (isCurrentDraft) {
+                currentQuoteId = null;
+                currentQuoteNumber = null;
+                currentQuoteDate = null;
+                document.getElementById("printQuoteButton").disabled = true;
+            }
+            await chargerBrouillons();
+        } catch (error) {
+            button.disabled = false;
+            document.getElementById("draftList").innerText = `Erreur de suppression : ${error.message}`;
         }
     }
 
@@ -581,7 +611,7 @@
             document.getElementById("vAgent").innerText = document.getElementById("agent").value;
             document.getElementById("vNumAgent").innerText = "+" + numAgent;
             document.getElementById("vContactNumber").innerText = "+" + numAgent;
-
+        
             // Calculs financiers
             const st = produits.reduce((sum, p) => sum + p.total, 0);
             const comm = st * (parseFloat(document.getElementById("commission").value) / 100);
